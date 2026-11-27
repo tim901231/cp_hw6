@@ -1,0 +1,180 @@
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,graphicx,subcaption,float,booktabs}
+\usepackage[section]{placeins}
+\usepackage{xcolor,hyperref}
+\hypersetup{pdftitle={Computational Photography HW6},pdfauthor={Chung-Ting Tsai},colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!45!black}
+\graphicspath{{figures/}{../results/frog/}{../results/personal/}{../results/bonus4/}}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\newcommand{\fig}[4]{\begin{figure}[H]\centering\includegraphics[width=#2\linewidth]{#1}\caption{#3}\label{#4}\end{figure}}
+\begin{document}
+\begin{center}
+{\Large\bfseries 15-663 Computational Photography}\\[4pt]
+{\large Homework 6: Weakly Structured Light}\\[4pt]
+Chung-Ting Tsai
+\end{center}
+
+\section{Implementing structured-light triangulation}
+\subsection*{Video processing}
+I use the full-resolution frog sequence of 166 grayscale frames at $1024\times768$ pixels. For each pixel, I subtract the midpoint between its brightest and darkest observations,
+\[
+ I_{\mathrm{shadow}}(x,y)=\frac{I_{\max}(x,y)+I_{\min}(x,y)}{2},
+ \qquad \Delta I(x,y,t)=I(x,y,t)-I_{\mathrm{shadow}}(x,y).
+\]
+I estimate the right edge of the stick shadow separately on the wall and floor. In each row of a fixed region, I pick the first positive sample after observing $\Delta I<-15$. The last right singular vector of the matrix with rows $[x_i,y_i,1]$ gives the line $ax+by+c=0$. I retain frames 58--140 (numbered by filename), where both reference surfaces give usable shadows.
+
+I estimate the crossing time from the opposite sign change in the time series. For each pixel I find the last positive sample $\Delta I_0$ before the first confirmed dark sample, and interpolate between that sample and the next sample $\Delta I_1$ using $t_{\mathrm{shadow}}=t_0+\Delta I_0/(\Delta I_0-\Delta I_1)$. For reconstruction I keep pixels in the object crop with crossing times in the usable frame interval and $I_{\max}-I_{\min}\geq40$.
+\fig{frog_shadow_processing.png}{1}{Estimated right shadow edges in three frames and the per-pixel crossing times quantized to 32 bins. The wall region is outlined in green and the floor region in blue. Gray in the time map indicates pixels excluded by the contrast or frame-range filter. The map shows the full frame before the object crop.}{fig:processing}
+
+\subsection*{Intrinsic and extrinsic calibration}
+I use the saved OpenCV intrinsic and distortion parameters from the supplied checkerboard sequence, whose pattern has $6\times8$ inner corners. I use separate calibrated poses $(R_h,T_h)$ and $(R_v,T_v)$ for the floor and wall using the marker rectangle dimensions $558.8\times303.2125$\,mm for the frog data. Given a camera ray $r$ from \texttt{pixel2ray}, I backproject each shadow-line sample to its reference plane with
+\[
+ P=\frac{n_{\mathrm{ref}}^\top T}{n_{\mathrm{ref}}^\top r}\,r,
+ \qquad n_{\mathrm{ref}}=R(:,3).
+\]
+I sample two rows on each image line, yielding wall points $P_1,P_2$ and floor points $P_3,P_4$. Their directions give the shadow-plane normal and offset,
+\[
+ n=\frac{(P_2-P_1)\times(P_4-P_3)}{\|(P_2-P_1)\times(P_4-P_3)\|},
+ \qquad d=n^\top P_1.
+\]
+I choose the common sign of $(n,d)$ so that $d$ is positive before interpolating.
+
+\clearpage
+\subsection*{Reconstruction and discussion}
+For a pixel with a fractional crossing time, I linearly interpolate the neighboring frames' normals and offsets. I intersect the pixel's undistorted ray $r$ with that plane using $P=r\,d/(n^\top r)$. I reject invalid and near-parallel intersections, and color each retained point by its brightest grayscale observation over the sweep.
+
+The frog sequence gives 140,296 reconstructed points. The main depth range is about $1.43$--$1.93$\,m in camera $Z$. A few extreme intersections stretch the full range, so Figure~\ref{fig:geometry} displays the central 99\% by depth. The crop still includes some background with a strong shadow crossing.
+\fig{frog_geometry.png}{0.94}{Left, three four-point shadow-plane estimates in camera coordinates. Each colored patch spans the sampled wall and floor edges for one frame. Right, frog reconstruction from the four-point estimates, shaded using the per-pixel maximum grayscale intensity. Depth trimming is applied to the display.}{fig:geometry}
+
+\section{Building my own 3D scanner}\label{sec:personal}
+\subsection*{Capture}
+I used a fixed Nikon D3500 to scan a boot and a cap. I mounted printed targets on the wall and floor and swept the shadow of a stick from left to right. Both videos were recorded at $1920\times1080$ and approximately 30 fps with a 38\,mm focal length, $f/4.8$, $1/30$\,s and ISO~12800. The trimmed sweeps contain 115 frames for the boot and 219 frames for the cap.
+
+\clearpage
+\subsection*{Intrinsic and extrinsic calibration}
+I detected the $6\times8$ inner corners of a $9\times7$ checkerboard with nominal 29\,mm squares in all ten calibration stills (Figure~\ref{fig:personal-calibration-photos}). I fit a camera with square pixels, a centered principal point and one radial distortion coefficient. I transferred the $6000\times4000$ still calibration to the video coordinates using a centered 16:9 crop and uniform scaling. The checkerboard reprojection RMS was 2.91 still pixels, equivalent to 0.93 pixels at the video scale.
+
+\fig{personal_calibration_contact_sheet.jpg}{0.99}{The ten checkerboard photographs used for intrinsic calibration, numbered by source filename.}{fig:personal-calibration-photos}
+
+For each sequence, I selected the four marker junctions on each reference plane and estimated the wall and floor poses separately. I used the nominal marker-center dimensions of $498.8\times371.8$\,mm for both rectangles. The acute angle between the two fitted plane normals was $89.73^\circ$ for the boot sequence and $89.85^\circ$ for the cap sequence. The metric scale depends on how closely the assembled targets match the nominal dimensions.
+
+\fig{personal_setup.png}{0.81}{Camera views of the setup. Left, one intrinsic-calibration still showing the checkerboard, wall target and floor target. Right, the stick shadow during the boot scan, with fitted edges inside the wall and floor regions. These views show the reference surfaces and the shadow from the scanning camera's position.}{fig:personal-setup}
+
+\clearpage
+\subsection*{Denoising and shadow estimation}
+I filtered each grayscale frame with a $5\times5$ bilateral filter and took a centered three-frame temporal median at each pixel. For the object, I estimated the lit reference from the first 16 frames and the dark reference from the mean of the three darkest samples at each pixel. I required two consecutive dark observations and a lit-to-dark change of at least 9 intensity levels or five times the estimated temporal noise, whichever was larger. I interpolated the preceding midpoint crossing to estimate the shadow time.
+
+For the wall and floor fits, I selected strong positive-going spatial crossings separately in the two regions in Figure~\ref{fig:personal-setup}. I rejected row crossings that lay more than five pixels from a robust preliminary line. I used only frames with support on both reference surfaces and interpolated across gaps of at most three frames. I hand-traced a foreground outline for each object and rejected intersections more than 15\,mm below the fitted floor. I colored the 3D points using the average RGB value from the first 16 frames.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrr}
+\toprule
+Metric & Boot & Cap \\
+\midrule
+Extracted frames & 115 & 219 \\
+Frames retained for shadow-plane estimation & 45 & 94 \\
+Accepted points, unfiltered & 59,970 & 55,342 \\
+Accepted points, denoised & 66,619 & 64,881 \\
+90th percentile neighboring $|\Delta Z|$, unfiltered & 7.73\,mm & 3.97\,mm \\
+90th percentile neighboring $|\Delta Z|$, denoised & 4.48\,mm & 3.60\,mm \\
+\bottomrule
+\end{tabular}
+\caption{Effect of denoising on the dual-space reconstruction. The depth difference is calculated between adjacent image pixels with accepted depths in each result. It measures local variation within each cloud.}\label{tab:personal}
+\end{table}
+The number of accepted pixels increased by 11\% for the boot and 17\% for the cap. Denoising reduced the variation between neighboring depths, especially on the textured side of the boot. Missing points concentrate on dark materials where the shadow has low contrast. The oblique views in Figures~\ref{fig:boot} and~\ref{fig:cap} also show gaps on surfaces seen at grazing angles.
+
+\clearpage
+\subsection*{Personal scan results}
+\fig{obj1_reconstruction.png}{0.88}{Boot reconstruction. Denoising fills many isolated gaps in the boot's side. The dark collar still has too little shadow contrast for a reliable crossing in many pixels.}{fig:boot}
+\fig{obj2_reconstruction.png}{0.88}{Cap reconstruction. The crown and front logo are visible in the point cloud. The dark brim is better covered after denoising but remains sparse. Each object's depth panels use a common range.}{fig:cap}
+\clearpage
+\section{Bonus: Dual-space geometry}
+\subsection*{Shadow-plane estimation}
+I write a plane as $\omega^\top X=1$, where $\omega=n/d$. Every point on shadow edge $j\in\{h,v\}$ satisfies the reference plane equation $\omega_j^\top X=1$ and the backprojected image line equation $\ell_j^\top X=0$. Thus $\omega_j+s\ell_j$ represents a plane containing the edge for any $s$. The set of these coefficients forms a line in dual space~\cite{bouguet}.
+
+I interpolate the spatial zero crossing within each row, undistort the samples, and fit $\ell_h$ and $\ell_v$ by SVD in normalized image coordinates. With noise, the two dual lines can be skew. I solve
+\[
+ \begin{bmatrix}\ell_h&-\ell_v\end{bmatrix}
+ \begin{bmatrix}s\\t\end{bmatrix}
+ \simeq\omega_v-\omega_h
+\]
+by least squares. The midpoint of the two closest points gives the estimated plane. My implementation uses the same marker-based wall and floor poses as the four-point method. Bouguet and Perona estimate the reference geometry from the wall--floor seam.
+
+\subsection*{Comparison with four-point reconstruction}
+Both methods use the same per-pixel fractional crossing times. In the dual method, I linearly interpolate $\omega$ across frames and intersect a ray with the plane using $P=r/(\omega^\top r)$. Table~\ref{tab:dual} reports the difference at corresponding image pixels.
+\begin{table}[H]\centering\small
+\begin{tabular}{lr}
+\toprule
+Metric & Frog sequence \\
+\midrule
+Valid dual shadow planes & 83 of 83 \\
+Shared valid pixels & 140,296 \\
+Median camera $Z$, four-point & 1644.7\,mm \\
+Median camera $Z$, dual space & 1637.6\,mm \\
+Median paired $\Delta Z$ (dual minus four-point) & $-8.2$\,mm \\
+95th percentile of paired $|\Delta Z|$ & 11.1\,mm \\
+\bottomrule
+\end{tabular}
+\caption{Paired depth comparison on all shared valid pixels.}\label{tab:dual}
+\end{table}
+\fig{bonus3_comparison.png}{0.77}{Four-point and dual-space reconstructions with a common view and depth display range, followed by the paired difference in camera $Z$ in the reconstruction crop.}{fig:dual}
+Both frog clouds show a similar shape, with the dual estimate typically closer to the camera. On the personal scans (Figures~\ref{fig:boot} and~\ref{fig:cap}), I use the same accepted pixels for the paired comparison. The median absolute depth difference is 7.6\,mm for the boot and 5.9\,mm for the cap, with 95th percentiles of 13.0\,mm and 16.9\,mm. Narrow bands are more visible in the four-point depth on the cap crown. Both methods retain gaps in the dark regions because they share the same crossing times. These comparisons measure agreement between estimators. Absolute accuracy remains unverified.
+
+\clearpage
+\section{Bonus: Direct and indirect illumination}\label{sec:separation}
+\subsection*{Radiometric calibration}
+I photographed eight JPEG exposures of a static scene with the Nikon D3500, using $f/4.8$, ISO~200 and preset manual white balance. The shutter times were $1/60$, $1/30$, $1/15$, $1/8$, $1/4$, $1/2$, 1 and 2\,s. I fit a separate inverse response for each color channel using OpenCV's Debevec calibration. Figure~\ref{fig:bracket} compares the original bracket with the linearized samples on a common scale. I also divide the linear samples by their exposure times to check consistency across the bracket. The median absolute exposure-normalized discrepancy for usable samples was 0.04\,EV, and the 90th percentile was 0.14\,EV. These checks describe consistency within the still bracket.
+
+\begin{figure}[H]\centering
+\begin{subfigure}[c]{0.30\linewidth}\centering
+\includegraphics[width=\linewidth]{camera_response.png}
+\caption{Estimated inverse response curves.}
+\end{subfigure}\hfill
+\begin{subfigure}[c]{0.66\linewidth}\centering
+\includegraphics[width=\linewidth]{exposure_bracket.png}
+\caption{JPEG bracket and linear samples.}
+\end{subfigure}
+\caption{Radiometric calibration from eight JPEGs with fixed white balance. The linear samples share a display scale and retain the exposure differences.}
+\label{fig:bracket}
+\end{figure}
+
+\subsection*{Separation and temporal averaging}
+I convert each video frame to linear RGB before computing illumination components. Nayar et al.~\cite{nayar} model the lit pixel as direct plus global illumination. When the stick fully blocks the direct light and the global component is approximately constant, the darkest observation estimates the global component. I use
+\[
+ \widehat L_g=\min(L_{\mathrm{dark}}, L_{\mathrm{lit}}),\qquad
+ \widehat L_d=L_{\mathrm{lit}}-\widehat L_g .
+\]
+The minimum and subtraction are per pixel and channel. For the phone-light captures I estimate $L_{\mathrm{lit}}$ by averaging the first 96 unobstructed frames and $L_{\mathrm{dark}}$ by taking the pixelwise minimum of three-frame moving averages. Averaging the lit frames reduces noise in the reference. The short moving window reduces sensitivity to single-frame noise, although it can brighten $L_{\mathrm{dark}}$ where a fast sweep gives fewer than three frames of full shadow.
+
+The videos were recorded at $f/4.8$, $1/30$\,s, ISO~12800 and fixed white balance. They share the lens setting and fixed white balance with the still bracket, while the ISO and recording mode differ. I used the still response as an approximation for the video, and the resulting intensities remain provisional pending a matching-mode response check.
+
+\clearpage
+\subsection*{Results on my scenes}
+\begin{figure}[H]\centering
+\begin{subfigure}[t]{0.45\linewidth}\centering
+\includegraphics[width=\linewidth]{phone_video1_averaged.png}
+\caption{Kettle and mug.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.45\linewidth}\centering
+\includegraphics[width=\linewidth]{phone_video2_averaged.png}
+\caption{Translucent container and spray bottle.}
+\end{subfigure}
+\caption{Phone-spotlight captures of two scenes. Each result includes the averaged lit reference, a frame showing the stick shadow, and the separated direct and indirect components after temporal averaging.}
+\label{fig:separation}
+\end{figure}
+The phone spotlight reduced the broad diagonal residue I saw in the desk-lamp tests. The wall and object outlines remain visible in both components, and the indirect panels are dimmer and grainier. If part of the direct light reaches a pixel at its darkest observation, that light is included in the indirect estimate. This can happen when the source has appreciable angular extent or the sweep misses part of the scene.
+
+\fig{new_video_separation.png}{0.72}{Additional mirror-and-mug scene from \texttt{new\_video.mov}. The last panel displays the indirect estimate at three times its linear intensity before display encoding. All other separation panels retain their original display scale.}{fig:mirror}
+The mirror scene makes the separation easier to inspect. The sharp cast-shadow boundary appears mainly in the direct estimate, while reflected structure around the mirror and adjacent surface remains visible in the indirect estimate. A directional reflection can change as the stick moves, so the constant-global assumption is approximate in this scene.
+
+{\small
+\begin{thebibliography}{2}\setlength{\itemsep}{0pt}
+\bibitem{bouguet} J.-Y. Bouguet and P. Perona. \emph{3D Photography Using Shadows in Dual-Space Geometry}. IJCV, 35(2), 1999.
+\bibitem{nayar} S. K. Nayar, G. Krishnan, M. D. Grossberg, and R. Raskar. \emph{Fast Separation of Direct and Global Components of a Scene using High Frequency Illumination}. ACM TOG, 25(3), 2006.
+\end{thebibliography}}
+\end{document}

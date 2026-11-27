@@ -1,0 +1,4 @@
+numpy>=1.24
+opencv-python>=4.5
+matplotlib>=3.7
+Pillow>=9.1

@@ -1,0 +1,36 @@
+# Environments, caches, and generated runs
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+output/
+*.bundle
+
+# Assignment inputs, untrimmed videos and temporary JPEGs
+/assgn6.pdf
+/data/*.zip
+/data/DSC_*.MOV
+/data/calib*/*.jpg
+/data/frog/**/*.jpg
+/data/my_calib/*.jpg
+/data/obj[12]/*.jpg
+/data/exposure_stack/*
+!/data/exposure_stack/bracket.csv
+
+# Earlier local experiment paths and original target copies
+/bonus3_comparison.png
+/bonus4_calibration/
+/bonus4_demo/
+/bonus4_results/
+/reconstruction_results/
+/checkerboard-9x7.pdf
+/letter_tiled_plane.pdf
+
+# TeX build files and local PDF duplicate
+/report/*.aux
+/report/*.fdb_latexmk
+/report/*.fls
+/report/*.log
+/report/*.out
+/report/*.synctex.gz
+/report/report.pdf
